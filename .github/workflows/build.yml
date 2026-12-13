@@ -1,60 +1,74 @@
-name: Build RuneSystem
+# © MRWQLF (EFEHAN KARACA) TARAFINDAN TELİFLİDİR
+# RuneSistemi — jar derleme
+#
+# Depoda .github/workflows/build.yml yolunda durmali.
+#
+# Kaynagi NASIL koydugun onemli degil:
+#   - dosyalari dogrudan push ettiysen         -> calisir
+#   - bir alt klasore koyduysan                -> calisir
+#   - ZIP'i acmadan attiysan                   -> zip'i kendisi acar
+#     (sadece adi RuneSistemi ile baslayan zip'ler acilir;
+#      resourcepack zip'i depoda durabilir, karismaz)
+# © MRWQLF (EFEHAN KARACA) TARAFINDAN TELİFLİDİR
+name: Build
 
+# © MRWQLF (EFEHAN KARACA) TARAFINDAN TELİFLİDİR
 on:
   push:
   workflow_dispatch:
 
+# © MRWQLF (EFEHAN KARACA) TARAFINDAN TELİFLİDİR
 jobs:
   build:
     runs-on: ubuntu-latest
+
     steps:
-      - uses: actions/checkout@v4
+      - name: Kaynagi al
+        uses: actions/checkout@v4
 
-      - name: Set up JDK 25
-        uses: actions/setup-java@v4
-        with:
-          distribution: 'temurin'
-          java-version: '25'
-
-      - name: Show repo structure (before extract)
-        run: find "$GITHUB_WORKSPACE" -maxdepth 3
-
-      - name: Extract zip if present
+      # Kokte pom.xml yoksa, depodaki zip'leri acar.
+      - name: Zip varsa ac
         run: |
-          ZIP_PATH=$(find "$GITHUB_WORKSPACE" -maxdepth 3 -type f -iname "*.zip" | head -n 1)
-          if [ -n "$ZIP_PATH" ]; then
-            echo "Bulunan zip: $ZIP_PATH"
-            mkdir -p "$GITHUB_WORKSPACE/extracted"
-            unzip -o "$ZIP_PATH" -d "$GITHUB_WORKSPACE/extracted"
-          else
-            echo "Zip bulunamadı, doğrudan repo içine bakılacak."
+          if ! find . -name pom.xml -not -path "*/target/*" | grep -q .; then
+            echo "pom.xml yok, zip araniyor..."
+            for z in $(find . -name "RuneSistemi*.zip" -not -path "./.git/*"); do
+              echo "aciliyor: $z"
+              unzip -q -o "$z" -d _kaynak
+            done
           fi
 
-      - name: Show repo structure (after extract)
-        run: find "$GITHUB_WORKSPACE" -maxdepth 5
-
-      - name: Build with Maven
+      # pom.xml nerede? Bulup sonraki adimlara aktarir.
+      - name: Proje klasorunu bul
+        id: find
         run: |
-          set -e
-          POM_PATH=$(find "$GITHUB_WORKSPACE" -type f -name "pom.xml" | head -n 1)
-          if [ -z "$POM_PATH" ]; then
-            echo "pom.xml bulunamadı!"
+          POM=$(find . -name pom.xml -not -path "*/target/*" | head -n1)
+          if [ -z "$POM" ]; then
+            echo "::error::pom.xml hala bulunamadi. Depodaki dosyalar asagida."
+            find . -maxdepth 3 -not -path "./.git/*" | head -50
             exit 1
           fi
-          POM_DIR=$(dirname "$POM_PATH")
-          echo "Bulunan pom.xml: $POM_PATH"
-          cd "$POM_DIR"
-          mvn -B package
+          DIR=$(dirname "$POM")
+          echo "dir=$DIR" >> "$GITHUB_OUTPUT"
+          echo "pom.xml burada: $DIR"
 
-      - name: Find jar
-        id: findjar
-        run: |
-          JAR_PATH=$(find "$GITHUB_WORKSPACE" -type f -name "RuneSystem.jar" -path "*/target/*" | head -n 1)
-          echo "jar_path=$JAR_PATH" >> "$GITHUB_OUTPUT"
-          echo "Bulunan jar: $JAR_PATH"
+      # Paper 26.x -> Java 25 (pom'da maven.compiler.release = 25)
+      - name: Java 25 kur
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '25'
+          cache: maven
+          cache-dependency-path: ${{ steps.find.outputs.dir }}/pom.xml
 
-      - name: Upload jar
+      - name: Derle
+        working-directory: ${{ steps.find.outputs.dir }}
+        run: mvn -B clean package
+
+      # Actions > calisma > Artifacts altindan indirilir
+      - name: Jar'i yukle
         uses: actions/upload-artifact@v4
         with:
-          name: RuneSystem
-          path: ${{ steps.findjar.outputs.jar_path }}
+          name: RuneSistemi
+          path: ${{ steps.find.outputs.dir }}/target/*.jar
+          if-no-files-found: error
+# © MRWQLF (EFEHAN KARACA) TARAFINDAN TELİFLİDİR
